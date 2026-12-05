@@ -64,6 +64,11 @@
   td .btn{margin:.1rem}
   .scorri{max-height:320px;overflow-y:auto}
 
+  .rapporto{background:rgba(255,255,255,.5);border:1px solid var(--border);border-radius:3px;padding:1rem 1.2rem;max-height:650px;overflow-y:auto;line-height:1.5;font-size:.95rem;word-break:break-word}
+  .rapporto .pg{font-weight:700;color:#5a3d12}
+  .rapporto img{max-width:160px;max-height:160px}
+  .riga-rapporto{display:flex;gap:.6rem;flex-wrap:wrap;align-items:center;margin-bottom:.8rem}
+  .riga-rapporto select{background:rgba(255,255,255,.44);border:1px solid var(--border);border-radius:3px;padding:.45rem .6rem;font-family:'Courier New',monospace;font-size:.85rem;color:var(--ink)}
   footer{text-align:center;margin-top:2.5rem;color:#7a6030;font-size:calc(.78rem + 3pt);font-style:italic}
   @keyframes fadeDown{from{opacity:0;transform:translateY(-16px)}to{opacity:1;transform:translateY(0)}}
   @keyframes fadeUp{from{opacity:0;transform:translateY(12px)}to{opacity:1;transform:translateY(0)}}
@@ -123,8 +128,19 @@
 
     <div class="sezione">
       <div class="sezione-title">🏙️ Città nel registro</div>
-      <p class="hint">Ogni città mostra il suo ultimo rapporto. Clicca il nome per vedere chi c'è.</p>
+      <p class="hint">Clicca il nome di una città per leggere il rapporto completo.</p>
       <div id="citta"><div class="stato">Caricamento…</div></div>
+    </div>
+
+    <div class="sezione nascosto" id="box-rapporto">
+      <div class="sezione-title" id="titolo-rapporto">📜 Rapporto</div>
+      <div class="riga-rapporto">
+        <select id="scelta-rapporto" onchange="mostraRapporto()"></select>
+        <button class="btn piccolo" id="btn-copia-bb" onclick="copiaBB()">📋 Copia BBCode</button>
+        <button class="btn piccolo grigio" onclick="presenzeDelRapporto()">👥 Elenco presenze</button>
+        <button class="btn piccolo grigio" onclick="chiudiRapporto()">✕ Chiudi</button>
+      </div>
+      <div class="rapporto" id="testo-rapporto"></div>
     </div>
   </div>
 
@@ -295,13 +311,82 @@ async function caricaCitta() {
   t.appendChild(h);
   data.forEach(r => {
     const tr = el('tr');
-    const td = el('td'); const a = el('a', null, r.citta); a.onclick = () => apriCitta(r.citta); td.appendChild(a); tr.appendChild(td);
+    const td = el('td'); const a = el('a', null, r.citta); a.onclick = () => apriRapporto(r.citta); td.appendChild(a); tr.appendChild(td);
     tr.appendChild(el('td', null, (r.data_rapporto || '?') + ' (' + quandoFa(r.aggiornato) + ')'));
     [r.cittadini, r.eserciti, r.gruppi, r.navi].forEach(n => tr.appendChild(el('td', 'num', n)));
     t.appendChild(tr);
   });
   box.appendChild(t);
 }
+
+// ─── RAPPORTO COMPLETO ───────────────────────────────────────────────────────
+
+let rapportiCitta = [], cittaAperta = '';
+
+function bbInHtml(src) {
+  let h = src.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+  const regole = [
+    [/\[\/?rp\]/gi, ''],
+    [/\[b\]/gi, '<b>'], [/\[\/b\]/gi, '</b>'],
+    [/\[i\]/gi, '<i>'], [/\[\/i\]/gi, '</i>'],
+    [/\[u\]/gi, '<u>'], [/\[\/u\]/gi, '</u>'],
+    [/\[center\]/gi, '<div style="text-align:center">'], [/\[\/center\]/gi, '</div>'],
+    [/\[color=([#a-z0-9]{1,20})\]/gi, '<span style="color:$1">'], [/\[\/color\]/gi, '</span>'],
+    [/\[size=(\d{1,2})\]/gi, (m, n) => '<span style="font-size:' + (Math.min(Math.max(+n, 8), 28) / 12).toFixed(2) + 'em">'], [/\[\/size\]/gi, '</span>'],
+    [/\[char\]([\s\S]*?)\[\/char\]/gi, '<span class="pg">$1</span>'],
+    [/\[img\](https:\/\/[^\s\[\]"<>]+?)\[\/img\]/gi, '<img src="$1" alt="">'],
+  ];
+  regole.forEach(([r, v]) => { h = h.replace(r, v); });
+  return h.trim().replace(/\n/g, '<br>');
+}
+
+async function apriRapporto(nome) {
+  cittaAperta = nome;
+  const box = document.getElementById('box-rapporto');
+  const testo = document.getElementById('testo-rapporto');
+  const scelta = document.getElementById('scelta-rapporto');
+  document.getElementById('titolo-rapporto').textContent = '📜 Rapporto di ' + nome;
+  box.classList.remove('nascosto');
+  scelta.innerHTML = ''; scelta.classList.add('nascosto');
+  document.getElementById('btn-copia-bb').classList.add('nascosto');
+  testo.innerHTML = ''; testo.appendChild(el('div', 'stato', 'Caricamento…'));
+  box.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  const { data, error } = await db.rpc('rapporti_citta', { c: nome, p_limite: 15 });
+  if (cittaAperta !== nome) return;
+  testo.innerHTML = '';
+  if (error) { testo.appendChild(el('div', 'stato', '⚠️ Rapporto non disponibile. Riprova tra poco.')); return; }
+  rapportiCitta = data || [];
+  if (!rapportiCitta.length) {
+    testo.appendChild(el('div', 'stato', 'Il rapporto completo di ' + nome + ' non è ancora disponibile: arriverà con il prossimo invio fatto con la versione aggiornata del generatore. Intanto puoi vedere l\'elenco delle presenze.'));
+    return;
+  }
+  rapportiCitta.forEach((r, i) => {
+    const o = el('option', null, (i === 0 ? 'Ultimo: ' : '') + (r.data_rapporto || '?') + ' — inviato ' +
+      new Date(r.quando).toLocaleString('it-IT', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }));
+    o.value = i; scelta.appendChild(o);
+  });
+  scelta.classList.remove('nascosto');
+  document.getElementById('btn-copia-bb').classList.remove('nascosto');
+  mostraRapporto();
+}
+
+function mostraRapporto() {
+  const r = rapportiCitta[+document.getElementById('scelta-rapporto').value || 0];
+  document.getElementById('testo-rapporto').innerHTML = r ? bbInHtml(r.bbcode) : '';
+}
+
+function copiaBB() {
+  const r = rapportiCitta[+document.getElementById('scelta-rapporto').value || 0];
+  if (!r) return;
+  navigator.clipboard.writeText(r.bbcode).then(() => {
+    const b = document.getElementById('btn-copia-bb');
+    b.textContent = '✅ Copiato!';
+    setTimeout(() => { b.textContent = '📋 Copia BBCode'; }, 2000);
+  });
+}
+
+function presenzeDelRapporto() { if (cittaAperta) apriCitta(cittaAperta); }
+function chiudiRapporto() { cittaAperta = ''; document.getElementById('box-rapporto').classList.add('nascosto'); }
 
 // ─── AMMINISTRAZIONE ─────────────────────────────────────────────────────────
 
