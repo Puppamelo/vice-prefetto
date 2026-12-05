@@ -137,6 +137,12 @@
     </div>
 
     <div class="sezione">
+      <div class="sezione-title">📨 Rapporti inviati</div>
+      <p class="hint">Ogni Genera Rapporto con la città, da quale dispositivo e da quale connessione è arrivato. Clicca su un dispositivo per dargli un nome (es. "Mario – Siena"): da lì in poi lo riconosci sempre.</p>
+      <div id="admin-invii" class="scorri"><div class="stato">Caricamento…</div></div>
+    </div>
+
+    <div class="sezione">
       <div class="sezione-title">📖 Ultime ricerche</div>
       <div id="admin-ricerche" class="scorri"><div class="stato">Caricamento…</div></div>
     </div>
@@ -220,7 +226,7 @@ async function avvia(sessione) {
   }
   mostra('vista-registro', ...(io.admin ? ['vista-admin'] : []));
   caricaCitta();
-  if (io.admin) { caricaUtenti(); caricaRicerche(); statoWebhook(); }
+  if (io.admin) { caricaUtenti(); caricaInvii(); caricaRicerche(); statoWebhook(); }
 }
 
 // ─── RICERCA ─────────────────────────────────────────────────────────────────
@@ -351,6 +357,53 @@ async function caricaRicerche() {
     t.appendChild(tr);
   });
   box.appendChild(t);
+}
+
+function browserBreve(ua) {
+  if (!ua) return '?';
+  const so = /Android/.test(ua) ? 'Android' : /iPhone|iPad/.test(ua) ? 'iPhone/iPad' : /Windows/.test(ua) ? 'Windows'
+           : /Mac OS X|Macintosh/.test(ua) ? 'Mac' : /Linux/.test(ua) ? 'Linux' : '';
+  const br = /Edg\//.test(ua) ? 'Edge' : /OPR\/|Opera/.test(ua) ? 'Opera' : /Firefox\//.test(ua) ? 'Firefox'
+           : /Chrome\//.test(ua) ? 'Chrome' : /Safari\//.test(ua) ? 'Safari' : 'altro';
+  return br + (so ? ' · ' + so : '');
+}
+
+async function caricaInvii() {
+  const box = document.getElementById('admin-invii');
+  const { data, error } = await db.rpc('admin_invii', { p_limite: 150 });
+  box.innerHTML = '';
+  if (error) { box.appendChild(el('div', 'stato', '⚠️ Elenco non disponibile.')); return; }
+  if (!data.length) { box.appendChild(el('div', 'stato', 'Nessun rapporto inviato ancora.')); return; }
+  const t = el('table');
+  const h = el('tr');
+  ['Città', 'Quando', 'Chi / dispositivo', 'Connessione'].forEach(x => h.appendChild(el('th', null, x)));
+  t.appendChild(h);
+  data.forEach(r => {
+    const tr = el('tr');
+    const tdC = el('td'); tdC.appendChild(el('b', null, r.citta));
+    tdC.appendChild(el('div', 'meta', (r.data_rapporto || '') + ' · ' + r.n_voci + ' presenze')); tr.appendChild(tdC);
+    tr.appendChild(el('td', null, new Date(r.quando).toLocaleString('it-IT', { day:'2-digit', month:'2-digit', hour:'2-digit', minute:'2-digit' })));
+    const tdD = el('td');
+    if (r.dispositivo) {
+      const a = el('a', null, r.etichetta || ('dispositivo ' + r.dispositivo.slice(0, 6).toUpperCase()));
+      a.title = 'Clicca per dare un nome a questo dispositivo';
+      a.onclick = () => nominaDispositivo(r.dispositivo, r.etichetta);
+      tdD.appendChild(a);
+    } else tdD.append('versione vecchia del generatore');
+    if (r.probabili) tdD.appendChild(el('div', 'meta', 'stessa connessione di: ' + r.probabili));
+    tr.appendChild(tdD);
+    const tdI = el('td'); tdI.append(r.ip || '?'); tdI.appendChild(el('div', 'meta', browserBreve(r.browser))); tr.appendChild(tdI);
+    t.appendChild(tr);
+  });
+  box.appendChild(t);
+}
+
+async function nominaDispositivo(id, attuale) {
+  const nome = prompt('Nome per questo dispositivo (lascia vuoto per toglierlo):', attuale || '');
+  if (nome === null) return;
+  const { error } = await db.rpc('admin_nomina_dispositivo', { p_dispositivo: id, p_etichetta: nome });
+  if (error) { alert('Non riuscito: ' + error.message); return; }
+  caricaInvii();
 }
 
 async function statoWebhook() {
