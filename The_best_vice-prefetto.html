@@ -620,7 +620,9 @@ function genera() {
     voci.push({ tipo: 'cittadino', nome, dettaglio: riga.slice(nome.length).replace(/\s+/g, ' ').replace(/^,\s*/, '').trim() });
   });
   furtivi.forEach(n => { if (!giaInLista.has(n.toLowerCase())) voci.push({ tipo: 'cittadino', nome: n, dettaglio: 'presente con furtivo' }); });
-  const dividi = r => { const i = r.indexOf(' - '); return i > 0 ? [r.slice(0, i), r.slice(i + 3)] : [r, '']; };
+  // separa il nome (che può contenere " - ") dalle informazioni aggiunte in coda: "è alle porte della città", "sta reclutando"…
+  const CODE = /\s+-\s+(è alle porte della città|è in città|sta reclutando|non sta reclutando|ha il controllo di un nodo|ammissione libera|con autorizzazione)\s*$/i;
+  const dividi = r => { let n = r, p; do { p = n; n = n.replace(CODE, ''); } while (n !== p); n = n.trim(); return [n, r.slice(n.length).replace(/^\s*-\s*/, '')]; };
   eserciti.forEach(r => { const [n, d] = dividi(r); voci.push({ tipo: 'esercito', nome: n, dettaglio: d }); });
   gruppi.forEach(r => { const [n, d] = dividi(r); voci.push({ tipo: 'gruppo', nome: n, dettaglio: d }); });
   testoPorto.split('\n').map(r => r.trim()).filter(r => r).forEach(r => voci.push({ tipo: 'nave', nome: r, dettaglio: '' }));
